@@ -41,12 +41,10 @@ function blockReason(rawUrl, policy) {
   const parts = urlParts(rawUrl);
   if (!parts) return null;
   const block = Array.isArray(policy?.block) ? policy.block : [];
-  const allow = Array.isArray(policy?.allow) ? policy.allow : [];
 
-  // Default deny: an explicit block always wins, then the host must match the
-  // allowlist. There is no alternative enforcement mode.
+  // Everything is open by default. Only an explicit blocked domain stops the
+  // request; subdomains of a blocked domain are blocked too.
   if (block.some((d) => matchesDomain(parts.host, d))) return 'blocked-domain';
-  if (!allow.some((d) => matchesDomain(parts.host, d))) return 'not-allowlisted';
   return null;
 }
 

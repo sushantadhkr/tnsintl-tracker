@@ -54,7 +54,7 @@ export default function Login({ onDone }: { onDone: (u: User) => void }) {
           job-board browsing in one calm workspace.
         </p>
         <ul className="login-points">
-          <li><Laptop size={16} /> Desktop agent logs approved job-board work as it happens</li>
+          <li><Laptop size={16} /> Desktop agent logs job-board work as it happens</li>
           <li><ShieldCheck size={16} /> Job-board-only browsing, enforced on the device</li>
           <li><UserRound size={16} /> Five focused roles, from the desk to QA and job-market analysis</li>
         </ul>

@@ -52,7 +52,7 @@ const seed = (): ChatMessage[] => {
   ): ChatMessage => ({ id, channelId, authorId, authorName, authorRole, color, body, ts: base - offset, system });
   return [
     row('c1', 'general', 1, 'Aashika Shrestha', 'Super Admin', '#297cbb', 'Morning all — the new client welcome pack is in Client documents. Please use the 2026 template from today.', 26 * HOUR),
-    row('c2', 'general', 2, 'Suman Basnet', 'Manager', '#00876f', 'Reminder: clock in before opening a job board. The policy now runs default-deny, so an unlisted domain will bounce.', 25 * HOUR),
+    row('c2', 'general', 2, 'Suman Basnet', 'Manager', '#00876f', 'Reminder: clock in before opening a job board. The policy now runs a block list, so a blocked domain will bounce.', 25 * HOUR),
     row('c3', 'placement-desk', 3, 'Prakriti Adhikari', 'Manager', '#6f4bb0', 'Aarav has three Canada roles queued. The bank associate one closes Friday — QA please prioritise it.', 5 * HOUR),
     row('c4', 'placement-desk', 8, 'Anish Tamang', 'Quality Assurance', '#8a6d3b', 'On it. Cover letter is missing the employer name; I have sent it back to resume-studio.', 4.6 * HOUR),
     row('c5', 'resume-studio', 7, 'Sabina Thapa', 'Resume Manager', '#a05a8c', 'Aarav CV v4 is up: ATS 88, two pages, and the fintech metrics are now in the first third.', 4.2 * HOUR),

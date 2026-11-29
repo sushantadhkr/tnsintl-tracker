@@ -67,7 +67,7 @@ export type EmployeeRow = {
 
 export type Overview = {
   date: string;
-  schedule: { start: string; end: string; graceMinutes: number; mode: string };
+  schedule: { start: string; end: string; graceMinutes: number };
   employees: EmployeeRow[];
   kpis: {
     totalEmployees: number; present: number; late: number; absent: number;
@@ -142,4 +142,4 @@ export type EfficiencyRow = {
   activeHours: number; perActiveHour: number | null;
 };
 
-export type Policy = { id: number; org_id: number; kind: 'allow' | 'block'; domain: string; note: string | null; created_at: number };
+export type Policy = { id: number; org_id: number; kind: 'block'; domain: string; note: string | null; created_at: number };

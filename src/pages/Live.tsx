@@ -68,7 +68,7 @@ export default function Live() {
       </div>
 
       <div className="grid-2-1">
-        <Card title="Event stream" subtitle="Last 6 hours · approved job boards, documents and desk tools">
+        <Card title="Event stream" subtitle="Last 6 hours · job boards, documents and desk tools">
           {!data && <div className="page-loading"><Spinner /></div>}
           {data && events.length === 0 && <Empty>Nothing yet. Start a session from the desktop agent to see the desk come alive.</Empty>}
           <ul className="feed">

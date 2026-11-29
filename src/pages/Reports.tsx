@@ -105,7 +105,7 @@ export default function Reports() {
 
           <Card title="How to read this report" subtitle="Transparency note included in every export">
             <p className="report-note">
-              These figures describe time with an application in the foreground, approved job-board time in the desk browser,
+              These figures describe time with an application in the foreground, job-board time in the desk browser,
               applications filed for clients and presence during a started work session. They are signals for workload and schedule conversations —
               not a productivity score, and not a substitute for a manager's judgement. Idle time includes meetings,
               thinking and offline work, so active time should always be read in context.

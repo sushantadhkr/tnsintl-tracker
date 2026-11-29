@@ -115,6 +115,11 @@ function normalizeDemoRoles(data: any) {
   }
 }
 
+function normalizePolicies(data: any) {
+  const list = data?.policies?.policies;
+  if (Array.isArray(list)) data.policies.policies = list.filter((policy: any) => policy?.kind === 'block');
+}
+
 function persist() {
   try { localStorage.setItem(KEY, JSON.stringify({ ...db, savedAt: Date.now() })); } catch { /* quota */ }
 }
@@ -124,6 +129,7 @@ function seed(raw: any) {
   data.seedDate = today();
   data.accounts = raw.accounts;
   normalizeDemoRoles(data);
+  normalizePolicies(data);
   db = data;
   persist();
 }
@@ -136,7 +142,7 @@ async function ready() {
       if (saved) {
         try {
           const parsed = JSON.parse(saved);
-          if (parsed.seedDate === today()) { db = parsed; return; }
+          if (parsed.seedDate === today()) { normalizePolicies(parsed); db = parsed; return; }
         } catch { /* reseed */ }
       }
       const res = await fetch(BASE + 'demo-data.json', { cache: 'no-cache' });
@@ -546,11 +552,15 @@ async function route(input: string, init: RequestInit = {}) {
   }
   if (path.endsWith('/api/audit')) return json(db.audit);
   if (path.endsWith('/api/devices')) return json(db.devices);
-  if (path.endsWith('/api/policies') && method === 'GET') return json(db.policies);
+  if (path.endsWith('/api/policies') && method === 'GET') {
+    return json({ ...db.policies, policies: db.policies.policies.filter((policy: any) => policy.kind === 'block') });
+  }
   if (path.endsWith('/api/policies') && method === 'POST') {
+    const domain = String(body.domain || '').trim();
+    if (!domain) fail(400, 'Domain is required');
     const id = Math.max(0, ...db.policies.policies.map((p: any) => p.id)) + 1;
-    db.policies.policies.push({ id, org_id: 1, kind: body.kind, domain: body.domain, note: null, created_at: Date.now() });
-    audit('policy.added', body.domain, body.kind === 'allow' ? 'Allowed domain' : 'Blocked domain', user.name);
+    db.policies.policies.push({ id, org_id: 1, kind: 'block', domain, note: null, created_at: Date.now() });
+    audit('policy.added', domain, 'Blocked domain', user.name);
     persist();
     return json(ok({ id }));
   }

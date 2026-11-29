@@ -3,8 +3,8 @@
  *
  * A set of WebContentsViews pinned over a placeholder rectangle in the
  * renderer — one view per browser tab. All requests run through a dedicated
- * session whose request filter enforces the default-deny browsing policy
- * (allowlist plus block list) before anything leaves the machine.
+ * session whose request filter enforces the block list before anything
+ * leaves the machine. Every domain is allowed unless it is blocked.
  */
 
 const { WebContentsView, session } = require('electron');
@@ -50,14 +50,9 @@ class DeskBrowser {
       if (!reason) return callback({});
 
       const navigation = details.resourceType === 'mainFrame';
-      // Blocked domains are refused everywhere. The allowlist governs where the
-      // employee can navigate; sub-resources needed to render an approved page
-      // (fonts, scripts, media on third-party CDNs) are left to load.
-      if (reason === 'blocked-domain' || navigation) {
-        if (navigation) this.reportBlocked(details.url);
-        return callback({ cancel: true });
-      }
-      callback({});
+      // A blocked domain is refused for the page and all of its sub-resources.
+      if (navigation) this.reportBlocked(details.url);
+      callback({ cancel: true });
     });
     s.on('will-download', (event, item) => {
       event.preventDefault();

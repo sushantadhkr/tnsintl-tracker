@@ -64,7 +64,6 @@ export type AgentEvent = {
 };
 
 export type AgentPolicy = {
-  allow: string[];
   block: string[];
   schedule: { start: string; end: string; graceMinutes: number };
 };
@@ -166,7 +165,7 @@ function freshLocal(): LocalState {
       name: 'Browser preview',
       platform: 'Web',
       osVersion: 'Browser',
-      appVersion: '1.3.0',
+      appVersion: '1.3.1',
       status: 'active',
       registeredAt: now,
       lastSeenAt: now,
@@ -264,7 +263,7 @@ const localClient: AgentClient = {
       breakStartedAt: openBreak ? openBreak.start : null,
       breakSecondsToday: localBreakSecondsToday(state),
       platform: 'web',
-      appVersion: '1.3.0',
+      appVersion: '1.3.1',
       now: Date.now(),
     };
   },
@@ -425,7 +424,6 @@ export async function syncPolicyFromApi(): Promise<AgentPolicy> {
     api<{ org: { schedule: AgentPolicy['schedule'] } }>('/api/bootstrap'),
   ]);
   const policy: AgentPolicy = {
-    allow: policies.policies.filter((p) => p.kind === 'allow').map((p) => p.domain),
     block: policies.policies.filter((p) => p.kind === 'block').map((p) => p.domain),
     schedule: boot.org.schedule,
   };

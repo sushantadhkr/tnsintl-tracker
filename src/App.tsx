@@ -10,6 +10,7 @@ import { can, landingPage, type Capability } from './roles';
 import { Avatar, Spinner } from './ui';
 import { AppCtx } from './ctx';
 import ApplicationModal, { type ApplicationDraft } from './ApplicationModal';
+import BreakOverlay from './BreakOverlay';
 import HeaderActions from './HeaderActions';
 import Login from './pages/Login';
 import MyDesk from './pages/MyDesk';
@@ -224,7 +225,7 @@ export default function App() {
 
           <div className="sidebar-note">
             <div className="sidebar-note-head"><ShieldCheck size={15} /> Transparent by design</div>
-            <p>Only work-session activity and approved job-board domains are recorded. No keystrokes, screenshots, passwords or page contents are ever captured.</p>
+            <p>Only work-session activity and browsing-policy decisions are recorded. No keystrokes, screenshots, passwords or page contents are ever captured.</p>
             {DEMO && (
               <div className="demo-tools">
                 {installable && <button className="link-btn" onClick={promptInstall}>Install demo app</button>}
@@ -303,6 +304,8 @@ export default function App() {
         onClose={() => setApplicationOpen(false)}
         onFiled={() => setTick((t) => t + 1)}
       />
+
+      <BreakOverlay />
     </AppCtx.Provider>
   );
 }

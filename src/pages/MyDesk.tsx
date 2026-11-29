@@ -8,6 +8,7 @@ import {
   agentClient, isDesktop, todayEvents, useAgent, type AgentEvent,
 } from '../agent';
 import CvModal from '../CvModal';
+import { enterBreakFullscreen, leaveBreakFullscreen } from '../fullscreen';
 import { Card, Bar, Empty, Spinner, fmtClock, fmtHM, relTime, useNow } from '../ui';
 
 const DOWNLOAD_URL = 'https://github.com/sushantadhkr/tnsintl-tracker/releases/latest';
@@ -102,11 +103,16 @@ export default function MyDesk({
   const toggleBreak = async () => {
     setBusy(true);
     setError(null);
+    const starting = !onBreak;
+    // Ask before the async agent call so the browser keeps the user gesture.
+    if (starting) enterBreakFullscreen();
     try {
       if (onBreak) await agentClient.endBreak();
       else await agentClient.startBreak();
+      if (!starting) leaveBreakFullscreen();
       refresh();
     } catch (err) {
+      if (starting) leaveBreakFullscreen();
       setError(friendlyError(err));
     } finally {
       setBusy(false);
@@ -122,7 +128,7 @@ export default function MyDesk({
       <div className="page-head">
         <div>
           <h1>My desk</h1>
-          <p className="muted">Your shift, approved job boards and today's activity — recorded on this device.</p>
+          <p className="muted">Your shift, browsing policy and today's activity — recorded on this device.</p>
         </div>
         <div className="row gap8">
           <span className={`pill ${onBreak ? 'pill-warn' : open ? 'pill-ok' : shift ? 'pill-info' : 'pill-muted'}`}>
@@ -175,7 +181,7 @@ export default function MyDesk({
             <div className="kpi">
               <div className="kpi-label"><Globe2 size={13} /> Job boards visited</div>
               <div className="kpi-value">{boards.length}</div>
-              <div className="kpi-foot"><span>{policy ? `${policy.allow.length} approved` : 'policy pending'}</span></div>
+              <div className="kpi-foot"><span>{policy ? `${policy.block.length} blocked` : 'policy pending'}</span></div>
             </div>
             <div className="kpi">
               <div className="kpi-label"><Briefcase size={13} /> Applications filed</div>
@@ -260,7 +266,7 @@ export default function MyDesk({
                   <div><span>Events today</span><b>{events.length}</b></div>
                 </div>
                 <p className="fineprint">
-                  Check-ins, approved visits and blocked attempts stay in this app. No keystrokes, screenshots,
+                  Check-ins, visits and blocked attempts stay in this app. No keystrokes, screenshots,
                   passwords or page contents are captured.
                 </p>
               </Card>
@@ -269,12 +275,12 @@ export default function MyDesk({
                 {policy ? (
                   <>
                     <div className="row gap8" style={{ marginBottom: 8 }}>
-                      <span className="pill pill-ok"><i className="dot" /> default deny</span>
-                      <span className="muted small">{policy.allow.length} allowed · {policy.block.length} blocked</span>
+                      <span className="pill pill-ok"><i className="dot" /> everything allowed</span>
+                      <span className="muted small">{policy.block.length} blocked</span>
                     </div>
                     <p className="small muted">
-                      Pages outside the approved list are stopped before they load — including redirects and
-                      popups. Blocked domains are refused on every request, and downloads are disabled.
+                      Every site opens unless its domain is on the block list. Blocked pages stop before they
+                      load — including redirects and popups. Downloads are disabled.
                     </p>
                   </>
                 ) : (
@@ -286,23 +292,25 @@ export default function MyDesk({
 
           <div className="grid-2">
             <Card
-              title="Approved job boards"
-              subtitle="Opens in the desk browser"
-              action={<span className="pill pill-muted">{policy?.allow.length ?? 0} domains</span>}
+              title="Blocked sites"
+              subtitle="Stopped in the desk browser"
+              action={<span className="pill pill-muted">{policy?.block.length ?? 0} domains</span>}
             >
-              {policy && policy.allow.length > 0 ? (
+              {!policy ? (
+                <Empty>Waiting for the policy to sync…</Empty>
+              ) : policy.block.length > 0 ? (
                 <div className="board-chips">
-                  {policy.allow.slice(0, 18).map((domain) => (
-                    <button className="board-chip" key={domain} onClick={() => onOpenBrowser(`https://${domain}`)}>
-                      <Globe2 size={11} /> {domain}
-                    </button>
+                  {policy.block.slice(0, 18).map((domain) => (
+                    <span className="board-chip blocked" key={domain}>
+                      <Ban size={11} /> {domain}
+                    </span>
                   ))}
-                  {policy.allow.length > 18 && (
-                    <span className="agent-muted-note">+{policy.allow.length - 18} more in the policy console</span>
+                  {policy.block.length > 18 && (
+                    <span className="agent-muted-note">+{policy.block.length - 18} more in the policy console</span>
                   )}
                 </div>
               ) : (
-                <Empty>No approved domains yet. An administrator sets these in Browsing policy.</Empty>
+                <Empty>No blocked domains. Every site opens.</Empty>
               )}
             </Card>
 

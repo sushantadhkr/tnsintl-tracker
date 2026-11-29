@@ -9,6 +9,11 @@ import {
 
 const DOWNLOAD_URL = 'https://github.com/sushantadhkr/tnsintl-tracker/releases/latest';
 
+const QUICK_BOARDS = [
+  'linkedin.com', 'indeed.com', 'jobbank.gc.ca', 'glassdoor.com', 'greenhouse.io',
+  'lever.co', 'workday.com', 'smartrecruiters.com', 'bayt.com', 'seek.com.au',
+];
+
 function normalize(value: string, fallback: string) {
   const trimmed = value.trim();
   if (!trimmed) return fallback;
@@ -31,14 +36,12 @@ const matchesDomain = (host: string, domain: string) => {
   return host === rule || host.endsWith(`.${rule}`);
 };
 
-function evaluatePolicy(value: string, policy: { allow: string[]; block: string[] } | null): Verdict {
+function evaluatePolicy(value: string, policy: { block: string[] } | null): Verdict {
   const host = hostOf(value) || value.trim().toLowerCase();
-  if (!policy) return { host, status: 'blocked', reason: 'the policy has not synced yet', rule: null };
+  if (!policy) return { host, status: 'allowed', reason: 'no block list has loaded', rule: null };
   const blocked = policy.block.find((domain) => matchesDomain(host, domain));
-  if (blocked) return { host, status: 'blocked', reason: 'an explicit block rule wins', rule: blocked };
-  const allowed = policy.allow.find((domain) => matchesDomain(host, domain));
-  if (allowed) return { host, status: 'allowed', reason: 'matched the allowlist', rule: allowed };
-  return { host, status: 'blocked', reason: 'not on the desk allowlist', rule: null };
+  if (blocked) return { host, status: 'blocked', reason: 'it matches the blocked-domain list', rule: blocked };
+  return { host, status: 'allowed', reason: 'no block rule matches', rule: null };
 }
 
 function tabLabel(tab: BrowserTab) {
@@ -216,7 +219,7 @@ export default function DeskBrowser({ initialUrl, onClose }: { initialUrl: strin
     agentClient.browser.navigate(`https://${domain}`);
   };
 
-  const boards = policy?.allow?.slice(0, 12) || [];
+  const boards = QUICK_BOARDS;
   const tabs = state?.tabs || [];
   const activeTab = tabs.find((tab) => tab.active) || null;
   const newTabOpen = !activeTab || !activeTab.url || activeTab.url === 'about:blank';
@@ -227,16 +230,16 @@ export default function DeskBrowser({ initialUrl, onClose }: { initialUrl: strin
         <div>
           <h1>Desk browser</h1>
           <p className="muted">
-            Only approved job boards, ATS portals and desk tools open here. Every request is filtered on this device.
+            Job boards, ATS portals and desk tools open normally. Only blocked domains are stopped on this device.
           </p>
         </div>
         <div className="row gap8">
           {policy && (
             <span className="pill pill-ok">
-              <ShieldCheck size={12} /> default deny
+              <ShieldCheck size={12} /> everything allowed
             </span>
           )}
-          <span className="pill pill-muted">{policy?.allow.length ?? 0} approved</span>
+          <span className="pill pill-muted">{policy ? `${policy.block.length} blocked` : 'policy pending'}</span>
         </div>
       </div>
 
@@ -355,8 +358,8 @@ export default function DeskBrowser({ initialUrl, onClose }: { initialUrl: strin
               <header className="web-policy-head">
                 <span className="web-policy-mark"><ShieldCheck size={19} /></span>
                 <div>
-                  <h3>Default-deny policy preview</h3>
-                  <p className="muted small">Test a destination here. The installed agent enforces the same rules inside its embedded browser.</p>
+                  <h3>Block-list policy preview</h3>
+                  <p className="muted small">Everything opens unless it is blocked. Test a destination here; the installed agent enforces the same rules inside its embedded browser.</p>
                 </div>
                 <span className="pill pill-ok tiny"><i className="dot" /> live policy</span>
               </header>
@@ -388,35 +391,34 @@ export default function DeskBrowser({ initialUrl, onClose }: { initialUrl: strin
                       <div>
                         <strong>{verdict.status === 'allowed' ? 'Allowed' : 'Blocked'} · {verdict.host}</strong>
                         <p>{verdict.status === 'allowed'
-                          ? `Matched ${verdict.rule} on the allowlist. Subdomains of an allowed domain pass automatically.`
+                          ? 'No block rule matches. The page would open and the visit would be recorded.'
                           : `Stopped because ${verdict.reason}${verdict.rule ? ` (${verdict.rule})` : ''}. The attempt would be written to the audit log.`}</p>
                       </div>
                     </div>
                   )}
 
                   <p className="fineprint">
-                    This preview only evaluates the rules. Install the desktop agent to open real pages, capture approved job-board visits and block the rest.
+                    This preview only evaluates the rules. Install the desktop agent to open real pages, capture job-board visits and enforce the block list.
                     {' '}<a href={DOWNLOAD_URL} target="_blank" rel="noreferrer">Download the installer</a>.
                   </p>
                 </div>
 
                 <div className="web-policy-side">
                   <div>
-                    <span className="chat-section-label">Allowed · {policy?.allow.length ?? 0}</span>
-                    <div className="board-chips">
-                      {(policy?.allow || []).slice(0, 14).map((domain) => (
-                        <button className="board-chip" key={domain} onClick={() => goTo(domain)}>{domain}</button>
-                      ))}
-                      {!policy?.allow.length && <small className="muted">No domains approved yet.</small>}
-                    </div>
-                  </div>
-                  <div>
                     <span className="chat-section-label">Blocked · {policy?.block.length ?? 0}</span>
                     <div className="board-chips">
                       {(policy?.block || []).slice(0, 10).map((domain) => (
                         <button className="board-chip blocked" key={domain} onClick={() => goTo(domain)}>{domain}</button>
                       ))}
-                      {!policy?.block.length && <small className="muted">No explicit blocks yet.</small>}
+                      {!policy?.block.length && <small className="muted">No blocked domains. Everything else opens.</small>}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="chat-section-label">Quick job boards</span>
+                    <div className="board-chips">
+                      {QUICK_BOARDS.slice(0, 8).map((domain) => (
+                        <button className="board-chip" key={domain} onClick={() => goTo(domain)}>{domain}</button>
+                      ))}
                     </div>
                   </div>
                 </div>
@@ -427,7 +429,7 @@ export default function DeskBrowser({ initialUrl, onClose }: { initialUrl: strin
             <div className="browser-newtab">
               <span className="browser-newtab-mark"><Globe2 size={20} /></span>
               <h3>New tab</h3>
-              <p className="muted">Type an approved address above, or open one of the desk's job boards.</p>
+              <p className="muted">Type any address above, or start from a common job board.</p>
               <div className="board-chips">
                 {boards.slice(0, 10).map((domain) => (
                   <button className="board-chip" key={domain} onClick={() => goTo(domain)}>

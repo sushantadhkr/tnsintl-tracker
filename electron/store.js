@@ -88,7 +88,12 @@ class AgentStore {
         device: { ...base.device, ...(raw.device || {}) },
         shifts: Array.isArray(raw.shifts) ? raw.shifts : [],
         events: Array.isArray(raw.events) ? raw.events : [],
-        policy: raw.policy || null,
+        policy: raw.policy
+          ? {
+              block: Array.isArray(raw.policy.block) ? raw.policy.block.filter(Boolean) : [],
+              schedule: raw.policy.schedule || { start: '09:00', end: '18:00', graceMinutes: 10 },
+            }
+          : null,
       };
     } catch {
       return this.fresh();
@@ -113,7 +118,6 @@ class AgentStore {
   setPolicy(policy) {
     if (!policy || typeof policy !== 'object') return this.data.policy;
     this.data.policy = {
-      allow: Array.isArray(policy.allow) ? policy.allow.filter(Boolean) : [],
       block: Array.isArray(policy.block) ? policy.block.filter(Boolean) : [],
       schedule: policy.schedule || { start: '09:00', end: '18:00', graceMinutes: 10 },
     };

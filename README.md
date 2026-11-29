@@ -36,15 +36,16 @@ server, no database and no sign-up.
   shift history and the device's activity feed. Shortcuts jump to Job search and Documents.
 - **Desk browser** — the embedded, policy-enforced browser used to file applications from the desk.
   In the web preview it becomes a working **policy simulator**: paste a URL and see whether the
-  current allow/block lists would permit it.
+  current block list would stop it.
 - **Application filing** — file from the header, from My desk or straight from a queued lead; the
   client book, pipeline pace and the local agent history update together.
 - **Client CVs** — every client record carries a fictional CV with an ATS score, skills, experience,
   certifications and links, previewable from *Clients* or *My desk*.
 - **Reports** — a daily operating report with per-consultant breakdowns; the last 14 days are
   available from the date picker.
-- **Browsing policy** — a **default-deny** allowlist and block list, plus desk hours. There is no
-  enforcement-mode switch: every navigation starts blocked and must match an allowed domain.
+- **Browsing policy** — a **block list** plus desk hours. Everything opens by default; a domain on
+  the list, including its subdomains, is stopped before the page loads. There is no second list and no
+  enforcement-mode switch.
 - **Devices** — registered desktop installations; revoke/restore works in the demo.
 - **Audit log** — create a client or change a policy and the action appears here.
 
@@ -141,18 +142,18 @@ The desktop build is also the **placement agent**. It adds a *My desk* workspace
 
 - **Check-in / check-out** — one shift per day with a live timer, late-arrival detection against the
   desk schedule, per-shift breaks (auto-ended on clock-out) and a per-device event log.
-- **Header quick actions** — take or end a break from anywhere, jump straight to *File application*,
-  and open a notifications panel derived from the local agent events and the desk queue. Read state is
-  kept per user on this device.
+- **Header quick actions** — take or end a break from anywhere; starting one covers the desk with a
+  full-screen timer, jump straight to *File application*, and open a notifications panel derived from
+  the local agent events and the desk queue. Read state is kept per user on this device.
 - **Pipeline and applications** — assigned clients, weekly pace against quota, leads waiting with SLA
   countdowns and one-tap filing. Applications land in the client book and in the local agent history.
 - **Client CVs and shift history** — preview each assigned client's CV without leaving My desk and see
   the last shifts with in/out times, net hours and break time.
 - **Embedded desk browser** — a native `WebContentsView` running in its own session. Navigations
-  (main frame, redirect, popup) are matched against the browsing policy before they leave the machine;
-  requests to blocked domains are refused at any depth. Allowlist matching includes subdomains; the
-  block list always wins. Assets needed to render an approved page are allowed so job boards work.
-- **Tabbed browsing** — open several approved boards at once with the tab strip or a new-tab page,
+  (main frame, redirect, popup) are matched against the block list before they leave the machine;
+  requests to blocked domains and their subdomains are refused at any depth. Every other host and
+  the assets needed to render it load normally.
+- **Tabbed browsing** — open several job boards at once with the tab strip or a new-tab page,
   switch tabs, and close them with the tab's ×. `⌘T` / `Ctrl+T` opens a tab, `⌘W` / `Ctrl+W` closes
   the active one, and `Ctrl+Tab` cycles. Popups and `target=_blank` links open in a new tab.
 - **Activity capture** — session start/stop, breaks, job-board navigations, filed applications and
@@ -165,7 +166,7 @@ The desktop build is also the **placement agent**. It adds a *My desk* workspace
   process through a narrow `contextBridge` API (`window.agent`).
 
 The web demo keeps working without the agent: *My desk* falls back to `localStorage` for check-ins,
-and *Desk browser* becomes a policy simulator that evaluates any URL against the live allow/block lists.
+and *Desk browser* becomes a policy simulator that evaluates any URL against the live block list.
 
 ```bash
 npm install
@@ -192,8 +193,8 @@ npm run electron:build    # installers for the current OS in release/
 - **manual** — run *Build desktop apps* from the Actions tab.
 
 ```bash
-git tag v1.3.0
-git push origin v1.3.0
+git tag v1.3.1
+git push origin v1.3.1
 ```
 
 The builds are **unsigned**: macOS shows a Gatekeeper warning (right-click → **Open** the first time)
@@ -208,6 +209,7 @@ When Actions minutes are unavailable, build on a Mac and keep each version under
 ```bash
 CSC_IDENTITY_AUTO_DISCOVERY=false npm run build:desktop
 CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac --arm64 --x64 --publish never
+CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --win --x64 --publish never
 ```
 
 Ship the version bump on `main`; no tag or release branch is required. `release/` is git-ignored,
@@ -242,12 +244,13 @@ In **Settings → Pages**, set **Source** to **GitHub Actions**. No secrets are 
 | `public/manifest.webmanifest` + `public/sw.js` | PWA install and offline shell |
 | `electron/main.js` | Electron main process: window, `app://` bundle server, menus, agent IPC |
 | `electron/store.js` | Local agent store: device identity, shifts, events, policy (`userData/agent-store.json`) |
-| `electron/policy.js` | Default-deny URL matcher: block list wins, then allowlist (exact host or subdomain) |
+| `electron/policy.js` | Block-list URL matcher: exact host or subdomain, everything else allowed |
 | `electron/desk-browser.js` | Embedded `WebContentsView` with per-request policy enforcement |
 | `electron/preload.js` | `contextBridge` API exposed to the renderer as `window.agent` |
 | `src/agent.ts` | Typed agent client + `localStorage` fallback for the web demo |
 | `src/pages/MyDesk.tsx` + `src/pages/DeskBrowser.tsx` | Check-in workspace, pipeline, CV previews and embedded browser shell |
 | `src/HeaderActions.tsx` | Header break toggle, application shortcut and notifications panel |
+| `src/BreakOverlay.tsx` + `src/fullscreen.ts` | Full-screen break timer, animation and fullscreen helpers |
 | `src/ApplicationModal.tsx` | File an application into the client book from anywhere |
 | `src/CvModal.tsx` | Shared read-only CV preview for Clients and My desk |
 | `electron-builder.yml` + `build/icon.png` | Desktop packaging targets and app icon |
@@ -263,7 +266,7 @@ In **Settings → Pages**, set **Source** to **GitHub Actions**. No secrets are 
   official TNSI production system and is not affiliated with or endorsed by the company.
 - Company facts used in the copy (Kathmandu headquarters, markets, contact details, package names)
   come from TNSI's public website, [tnsintl.com](https://www.tnsintl.com).
-- The full prototype records only work-session and approved-domain activity; it does not capture
+- The full prototype records only work-session and browsing-policy activity; it does not capture
   keystrokes, screenshots, passwords or page contents. The desktop app writes those events to a local
   file on the machine; the web demo records check-ins in `localStorage` and captures nothing else.
 

@@ -9,6 +9,7 @@ import { Bell, Briefcase, Coffee, Play, Plus, X } from 'lucide-react';
 import { api } from './api';
 import { agentClient, todayEvents, useAgent } from './agent';
 import { useApp } from './ctx';
+import { enterBreakFullscreen, leaveBreakFullscreen } from './fullscreen';
 import { fmtClock, useNow } from './ui';
 
 type Queue = {
@@ -81,11 +82,15 @@ export default function HeaderActions({ onFile }: { onFile: () => void }) {
   const toggleBreak = async () => {
     setBusy(true);
     setError(null);
+    const starting = !onBreak;
+    if (starting) enterBreakFullscreen();
     try {
       if (onBreak) await agentClient.endBreak();
       else await agentClient.startBreak();
+      if (!starting) leaveBreakFullscreen();
       refresh();
     } catch (err: any) {
+      if (starting) leaveBreakFullscreen();
       setError(String(err?.message || err).replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, ''));
     } finally {
       setBusy(false);
