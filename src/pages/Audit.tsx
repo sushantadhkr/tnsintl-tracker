@@ -13,7 +13,6 @@ const ICONS: Record<string, React.ElementType> = {
   'policy.added': Shield,
   'policy.removed': Ban,
   'policy.updated': Shield,
-  'policy.mode': Settings2,
   'employee.created': UserPlus,
   'employee.invited': UserPlus,
   'employee.updated': FileText,

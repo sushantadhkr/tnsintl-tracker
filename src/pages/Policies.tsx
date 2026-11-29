@@ -1,28 +1,31 @@
 import React from 'react';
-import { Check, Globe2, Plus, Save, Shield, ShieldOff, Trash2, X } from 'lucide-react';
+import { ArrowRight, Ban, Check, Globe2, LockKeyhole, Plus, Save, ShieldCheck, ShieldOff, X } from 'lucide-react';
 import { api, del, patch, post, type Policy } from '../api';
 import { useApp } from '../ctx';
+import { can } from '../roles';
 import { Card, Spinner } from '../ui';
 
 export default function Policies() {
   const { user } = useApp();
-  const [state, setState] = React.useState<{ mode: 'allowlist' | 'blocklist'; policies: Policy[] } | null>(null);
+  const [policies, setPolicies] = React.useState<Policy[] | null>(null);
   const [org, setOrg] = React.useState<any>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [draft, setDraft] = React.useState<Record<'allow' | 'block', string>>({ allow: '', block: '' });
 
   const load = React.useCallback(() => {
-    api<{ mode: 'allowlist' | 'blocklist'; policies: Policy[] }>('/api/policies').then(setState);
-    api<{ org: any }>('/api/bootstrap').then((r) => setOrg(r.org));
+    api<{ policies: Policy[] }>('/api/policies')
+      .then((res) => setPolicies(res.policies))
+      .catch(() => setPolicies([]));
+    api<{ org: any }>('/api/bootstrap').then((r) => setOrg(r.org)).catch(() => setOrg(null));
   }, []);
   React.useEffect(load, [load]);
 
-  if (!state || !org) return <div className="page-loading"><Spinner /></div>;
+  if (!policies || !org) return <div className="page-loading"><Spinner /></div>;
 
-  const canEdit = user.role === 'Super Admin' || user.role === 'Admin';
-  const allow = state.policies.filter((p) => p.kind === 'allow');
-  const block = state.policies.filter((p) => p.kind === 'block');
+  const canEdit = can(user.role, 'editPolicy');
+  const allow = policies.filter((policy) => policy.kind === 'allow');
+  const block = policies.filter((policy) => policy.kind === 'block');
 
   const add = async (kind: 'allow' | 'block') => {
     if (!draft[kind].trim()) return;
@@ -39,18 +42,13 @@ export default function Policies() {
     load();
   };
 
-  const setMode = async (mode: 'allowlist' | 'blocklist') => {
-    await post('/api/policies/mode', { mode });
-    load();
-  };
-
-  const saveSchedule = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
+  const saveSchedule = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
     setBusy(true);
     try {
       await patch('/api/org/schedule', {
-        start: f.get('start'), end: f.get('end'), graceMinutes: Number(f.get('grace')),
+        start: form.get('start'), end: form.get('end'), graceMinutes: Number(form.get('grace')),
       });
       load();
     } finally { setBusy(false); }
@@ -61,37 +59,35 @@ export default function Policies() {
       <div className="page-head">
         <div>
           <h1>Browsing policy</h1>
-          <p className="muted">Approved job boards, ATS portals and desk hours are pushed to every device the moment you save.</p>
+          <p className="muted">A default-deny job-board browser. Allow the domains the desk needs; everything else stays closed.</p>
         </div>
-        <span className="pill pill-ok"><i className="dot" /> synced to devices</span>
+        <span className="pill pill-ok"><i className="dot" /> default deny · synced to devices</span>
       </div>
 
       {error && <div className="alert error">{error}</div>}
 
-      <div className="grid-2">
-        <Card title="Enforcement mode" subtitle="How the desk browser treats job boards and domains">
-          <div className="mode-cards">
-            <button className={`mode-card ${state.mode === 'allowlist' ? 'on' : ''}`} onClick={() => canEdit && setMode('allowlist')}>
-              <span className="mode-ico"><Shield size={18} /></span>
-              <div>
-                <strong>Allowlist <span className="pill pill-ok tiny">recommended</span></strong>
-                <p>Only approved job boards, ATS portals and desk tools open. Everything else is blocked with an explanation.</p>
-              </div>
-              {state.mode === 'allowlist' && <span className="mode-check"><Check size={14} /></span>}
-            </button>
-            <button className={`mode-card ${state.mode === 'blocklist' ? 'on' : ''}`} onClick={() => canEdit && setMode('blocklist')}>
-              <span className="mode-ico"><ShieldOff size={18} /></span>
-              <div>
-                <strong>Blocklist</strong>
-                <p>Browsing is open, and only the listed domains are denied. Useful for a phased rollout.</p>
-              </div>
-              {state.mode === 'blocklist' && <span className="mode-check"><Check size={14} /></span>}
-            </button>
+      <div className="grid-2 policy-top">
+        <Card title="How enforcement works" subtitle="No mode switch. The policy is allowlist-only by design.">
+          <div className="policy-lock">
+            <span className="policy-lock-ico"><ShieldCheck size={22} /></span>
+            <div>
+              <strong>Every request starts blocked.</strong>
+              <p>The embedded browser checks each navigation against this allowlist before the page loads. If a domain is not listed — or matches the block list — the request stops with a short reason and an audit entry.</p>
+            </div>
           </div>
-          <p className="fineprint">
-            Enforcement happens inside the embedded browser session (request filter), not only on navigation —
-            redirects, popups and sub-resources are covered too.
-          </p>
+          <div className="policy-steps">
+            <div className="policy-step"><span>1</span><strong>Request</strong><small>Consultant opens a board or ATS link</small></div>
+            <ArrowRight size={14} className="policy-arrow" />
+            <div className="policy-step"><span>2</span><strong>Match</strong><small>Allowlist first, blocked domains always win</small></div>
+            <ArrowRight size={14} className="policy-arrow" />
+            <div className="policy-step"><span>3</span><strong>Decide</strong><small>Allow, or block and record the attempt</small></div>
+          </div>
+          <div className="policy-counts">
+            <span><Globe2 size={13} /> {allow.length} allowed</span>
+            <span><Ban size={13} /> {block.length} blocked</span>
+            <span><LockKeyhole size={13} /> everything else denied</span>
+          </div>
+          <p className="fineprint">Sub-resources, redirects and popups pass through the same filter. That is why the allowlist — not a one-off URL check — is the control plane.</p>
         </Card>
 
         <Card title="Working schedule" subtitle="Used to calculate lateness and expected desk hours">
@@ -109,8 +105,7 @@ export default function Policies() {
             </div>
             <div className="schedule-note">
               <span className="muted small">
-                Arrivals after {org.schedule.start} + {org.schedule.graceMinutes}m are flagged late.
-                Lateness is evaluated once, at clock-in.
+                Arrivals after {org.schedule.start} + {org.schedule.graceMinutes}m are flagged late. Lateness is evaluated once, at clock-in.
               </span>
               {canEdit && <button className="btn primary" disabled={busy}><Save size={15} /> Save schedule</button>}
             </div>
@@ -121,15 +116,15 @@ export default function Policies() {
       <div className="grid-2">
         <DomainList
           title="Allowed domains" tone="green" icon={<Globe2 size={15} />}
-          hint="Subdomains of an allowed domain are approved automatically."
+          hint="Only these domains, and their subdomains, can open during a shift."
           items={allow} placeholder="linkedin.com" draft={draft.allow} canEdit={canEdit}
-          onDraft={(v) => setDraft({ ...draft, allow: v })} onAdd={() => add('allow')} onRemove={remove}
+          onDraft={(value) => setDraft({ ...draft, allow: value })} onAdd={() => add('allow')} onRemove={remove}
         />
         <DomainList
           title="Blocked domains" tone="red" icon={<ShieldOff size={15} />}
-          hint="Blocked domains stay blocked even in blocklist mode."
+          hint="Blocked domains are denied even if a broader allow rule would match."
           items={block} placeholder="tiktok.com" draft={draft.block} canEdit={canEdit}
-          onDraft={(v) => setDraft({ ...draft, block: v })} onAdd={() => add('block')} onRemove={remove}
+          onDraft={(value) => setDraft({ ...draft, block: value })} onAdd={() => add('block')} onRemove={remove}
         />
       </div>
     </>
@@ -141,7 +136,7 @@ function DomainList({
 }: {
   title: string; hint: string; items: Policy[]; tone: 'green' | 'red'; icon: React.ReactNode;
   placeholder: string; draft: string; canEdit: boolean;
-  onDraft: (v: string) => void; onAdd: () => void; onRemove: (id: number) => void;
+  onDraft: (value: string) => void; onAdd: () => void; onRemove: (id: number) => void;
 }) {
   return (
     <Card title={<span className="row gap8">{icon} {title}</span>} subtitle={hint} action={<span className={`pill pill-${tone} tiny`}>{items.length} domains</span>}>
@@ -150,21 +145,22 @@ function DomainList({
           <input
             placeholder={placeholder}
             value={draft}
-            onChange={(e) => onDraft(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), onAdd())}
+            onChange={(event) => onDraft(event.target.value)}
+            onKeyDown={(event) => event.key === 'Enter' && (event.preventDefault(), onAdd())}
           />
           <button className="btn ghost" onClick={onAdd}><Plus size={14} /> Add</button>
         </div>
       )}
       <div className="chips">
-        {items.map((p) => (
-          <span className={`chip ${tone}`} key={p.id}>
-            {p.domain}
-            {canEdit && <button onClick={() => onRemove(p.id)} title="Remove"><X size={12} /></button>}
+        {items.map((policy) => (
+          <span className={`chip ${tone}`} key={policy.id}>
+            {policy.domain}
+            {canEdit && <button onClick={() => onRemove(policy.id)} title="Remove"><X size={12} /></button>}
           </span>
         ))}
         {items.length === 0 && <p className="muted small">No domains yet.</p>}
       </div>
+      {items.length > 0 && canEdit && <p className="fineprint"><Check size={11} /> Changes are pushed to enrolled devices within 30 seconds.</p>}
     </Card>
   );
 }

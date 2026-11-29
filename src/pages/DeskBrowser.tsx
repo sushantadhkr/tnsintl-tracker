@@ -6,7 +6,6 @@ import {
   agentClient, isDesktop, syncPolicyFromApi, useAgent,
   type BlockedInfo, type BrowserState, type BrowserTab,
 } from '../agent';
-import { Empty } from '../ui';
 
 const DOWNLOAD_URL = 'https://github.com/sushantadhkr/tnsintl-tracker/releases/latest';
 
@@ -15,6 +14,31 @@ function normalize(value: string, fallback: string) {
   if (!trimmed) return fallback;
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return trimmed;
   return `https://${trimmed}`;
+}
+
+type Verdict = { host: string; status: 'allowed' | 'blocked'; reason: string; rule: string | null };
+
+function hostOf(value: string): string {
+  try {
+    return new URL(normalize(value, 'https://www.linkedin.com/jobs/')).hostname.replace(/^www\./i, '').toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+const matchesDomain = (host: string, domain: string) => {
+  const rule = domain.toLowerCase().replace(/^www\./i, '');
+  return host === rule || host.endsWith(`.${rule}`);
+};
+
+function evaluatePolicy(value: string, policy: { allow: string[]; block: string[] } | null): Verdict {
+  const host = hostOf(value) || value.trim().toLowerCase();
+  if (!policy) return { host, status: 'blocked', reason: 'the policy has not synced yet', rule: null };
+  const blocked = policy.block.find((domain) => matchesDomain(host, domain));
+  if (blocked) return { host, status: 'blocked', reason: 'an explicit block rule wins', rule: blocked };
+  const allowed = policy.allow.find((domain) => matchesDomain(host, domain));
+  if (allowed) return { host, status: 'allowed', reason: 'matched the allowlist', rule: allowed };
+  return { host, status: 'blocked', reason: 'not on the desk allowlist', rule: null };
 }
 
 function tabLabel(tab: BrowserTab) {
@@ -38,6 +62,7 @@ export default function DeskBrowser({ initialUrl, onClose }: { initialUrl: strin
   const [address, setAddress] = React.useState(initialUrl);
   const [blocked, setBlocked] = React.useState<BlockedInfo | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [verdict, setVerdict] = React.useState<Verdict | null>(null);
 
   const syncBounds = React.useCallback(() => {
     const element = holder.current;
@@ -112,6 +137,13 @@ export default function DeskBrowser({ initialUrl, onClose }: { initialUrl: strin
     syncBounds();
   }, [blocked, error, state?.tabs.length, syncBounds]);
 
+  // The web preview gets a policy simulator instead of a blank frame.
+  React.useEffect(() => {
+    if (isDesktop || !policy) return;
+    setVerdict(evaluatePolicy(address || initialUrl, policy));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [policy, isDesktop]);
+
   const openTab = (url?: string) => {
     if (!isDesktop) return;
     setBlocked(null);
@@ -161,19 +193,26 @@ export default function DeskBrowser({ initialUrl, onClose }: { initialUrl: strin
 
   const go = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!isDesktop) return;
     setBlocked(null);
+    if (!isDesktop) {
+      setVerdict(evaluatePolicy(address, policy));
+      return;
+    }
     agentClient.browser.navigate(normalize(address, initialUrl));
   };
 
   const openInBrowser = () => {
-    if (state?.url) agentClient.openExternal(state.url);
+    if (isDesktop && state?.url) { agentClient.openExternal(state.url); return; }
+    if (!isDesktop) window.open(normalize(address, initialUrl), '_blank', 'noopener,noreferrer');
   };
 
   const goTo = (domain: string) => {
-    if (!isDesktop) return;
     setBlocked(null);
     setAddress(`https://${domain}`);
+    if (!isDesktop) {
+      setVerdict(evaluatePolicy(`https://${domain}`, policy));
+      return;
+    }
     agentClient.browser.navigate(`https://${domain}`);
   };
 
@@ -193,8 +232,8 @@ export default function DeskBrowser({ initialUrl, onClose }: { initialUrl: strin
         </div>
         <div className="row gap8">
           {policy && (
-            <span className={`pill ${policy.mode === 'allowlist' ? 'pill-ok' : 'pill-warn'}`}>
-              <ShieldCheck size={12} /> {policy.mode}
+            <span className="pill pill-ok">
+              <ShieldCheck size={12} /> default deny
             </span>
           )}
           <span className="pill pill-muted">{policy?.allow.length ?? 0} approved</span>
@@ -237,7 +276,7 @@ export default function DeskBrowser({ initialUrl, onClose }: { initialUrl: strin
           {!isDesktop && (
             <div className="browser-tab active" role="tab" aria-selected="true">
               <Globe2 size={11} className="browser-tab-icon" />
-              <span className="browser-tab-title">Desk browser</span>
+              <span className="browser-tab-title">Policy preview</span>
             </div>
           )}
           {isDesktop && (
@@ -274,6 +313,9 @@ export default function DeskBrowser({ initialUrl, onClose }: { initialUrl: strin
             {state?.loading && <span className="spinner" />}
           </form>
 
+          {!isDesktop && (
+            <button className="btn small" onClick={() => setVerdict(evaluatePolicy(address, policy))}>Check</button>
+          )}
           {isDesktop && (
             <button className="icon-btn" onClick={() => openTab()} title="New tab">
               <Plus size={16} />
@@ -309,10 +351,77 @@ export default function DeskBrowser({ initialUrl, onClose }: { initialUrl: strin
 
         <div className="browser-frame" ref={holder}>
           {!isDesktop && (
-            <Empty>
-              The desk browser runs inside the desktop app.{' '}
-              <a href={DOWNLOAD_URL} target="_blank" rel="noreferrer">Download the installer</a> to use it.
-            </Empty>
+            <div className="web-policy">
+              <header className="web-policy-head">
+                <span className="web-policy-mark"><ShieldCheck size={19} /></span>
+                <div>
+                  <h3>Default-deny policy preview</h3>
+                  <p className="muted small">Test a destination here. The installed agent enforces the same rules inside its embedded browser.</p>
+                </div>
+                <span className="pill pill-ok tiny"><i className="dot" /> live policy</span>
+              </header>
+
+              <div className="web-policy-grid">
+                <div className="web-check">
+                  <label className="field"><span>Destination to test</span>
+                    <div className="row gap8">
+                      <input
+                        value={address}
+                        onChange={(event) => setAddress(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault();
+                            setVerdict(evaluatePolicy(address, policy));
+                          }
+                        }}
+                        placeholder="linkedin.com/jobs"
+                      />
+                      <button className="btn primary" onClick={() => setVerdict(evaluatePolicy(address, policy))}>Check</button>
+                    </div>
+                  </label>
+
+                  {verdict && (
+                    <div className={`policy-verdict ${verdict.status}`}>
+                      <span className="verdict-ico">
+                        {verdict.status === 'allowed' ? <ShieldCheck size={18} /> : <Ban size={18} />}
+                      </span>
+                      <div>
+                        <strong>{verdict.status === 'allowed' ? 'Allowed' : 'Blocked'} · {verdict.host}</strong>
+                        <p>{verdict.status === 'allowed'
+                          ? `Matched ${verdict.rule} on the allowlist. Subdomains of an allowed domain pass automatically.`
+                          : `Stopped because ${verdict.reason}${verdict.rule ? ` (${verdict.rule})` : ''}. The attempt would be written to the audit log.`}</p>
+                      </div>
+                    </div>
+                  )}
+
+                  <p className="fineprint">
+                    This preview only evaluates the rules. Install the desktop agent to open real pages, capture approved job-board visits and block the rest.
+                    {' '}<a href={DOWNLOAD_URL} target="_blank" rel="noreferrer">Download the installer</a>.
+                  </p>
+                </div>
+
+                <div className="web-policy-side">
+                  <div>
+                    <span className="chat-section-label">Allowed · {policy?.allow.length ?? 0}</span>
+                    <div className="board-chips">
+                      {(policy?.allow || []).slice(0, 14).map((domain) => (
+                        <button className="board-chip" key={domain} onClick={() => goTo(domain)}>{domain}</button>
+                      ))}
+                      {!policy?.allow.length && <small className="muted">No domains approved yet.</small>}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="chat-section-label">Blocked · {policy?.block.length ?? 0}</span>
+                    <div className="board-chips">
+                      {(policy?.block || []).slice(0, 10).map((domain) => (
+                        <button className="board-chip blocked" key={domain} onClick={() => goTo(domain)}>{domain}</button>
+                      ))}
+                      {!policy?.block.length && <small className="muted">No explicit blocks yet.</small>}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           )}
           {isDesktop && newTabOpen && (
             <div className="browser-newtab">
@@ -330,13 +439,15 @@ export default function DeskBrowser({ initialUrl, onClose }: { initialUrl: strin
           )}
         </div>
 
-        <div className="browser-boards">
-          {boards.map((domain) => (
-            <button className="board-chip" key={domain} onClick={() => goTo(domain)}>
-              {domain}
-            </button>
-          ))}
-        </div>
+        {isDesktop && (
+          <div className="browser-boards">
+            {boards.map((domain) => (
+              <button className="board-chip" key={domain} onClick={() => goTo(domain)}>
+                {domain}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </>
   );

@@ -1,5 +1,5 @@
 /* TNSI Compass demo — offline shell and dataset. */
-const CACHE = 'tnsi-compass-v1';
+const CACHE = 'tnsi-compass-v2';
 const CORE = ['./', './demo-data.json', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

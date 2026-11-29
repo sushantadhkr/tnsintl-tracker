@@ -113,7 +113,6 @@ class AgentStore {
   setPolicy(policy) {
     if (!policy || typeof policy !== 'object') return this.data.policy;
     this.data.policy = {
-      mode: policy.mode === 'blocklist' ? 'blocklist' : 'allowlist',
       allow: Array.isArray(policy.allow) ? policy.allow.filter(Boolean) : [],
       block: Array.isArray(policy.block) ? policy.block.filter(Boolean) : [],
       schedule: policy.schedule || { start: '09:00', end: '18:00', graceMinutes: 10 },

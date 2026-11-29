@@ -50,8 +50,8 @@ export default function Overview({ onOpenEmployee, goLive }: { onOpenEmployee: (
   const { kpis, employees } = data;
   const onTimeArrivals = Math.max(0, kpis.present - kpis.late);
   const punctuality = kpis.present ? Math.round((onTimeArrivals / kpis.present) * 100) : 100;
-  const staff = employees.filter((e) => e.role === 'Employee' || e.role === 'Team Lead');
-  const deskRows = employees.filter((e) => e.status !== 'absent' || e.role === 'Employee');
+  const staff = employees.filter((e) => e.role !== 'Super Admin');
+  const deskRows = employees;
   const totalApplications = staff.reduce((s, e) => s + e.applicationsToday, 0);
 
   const exportCsv = async () => {

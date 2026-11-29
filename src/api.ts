@@ -1,3 +1,5 @@
+import type { Role } from './roles';
+
 const TOKEN_KEY = 'tnsicompass.token';
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
@@ -45,7 +47,7 @@ export const del = <T = any>(path: string) => api<T>(path, { method: 'DELETE' })
 
 export type User = {
   id: number; name: string; email: string; title: string | null;
-  role: 'Super Admin' | 'Admin' | 'Team Lead' | 'Employee';
+  role: Role;
   teamId: number | null; color: string;
 };
 

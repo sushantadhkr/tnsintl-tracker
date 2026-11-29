@@ -6,9 +6,11 @@ import { isDesktop } from '../agent';
 import { Spinner } from '../ui';
 
 const ACCOUNTS = [
-  { email: 'aashika@tnsintl.com', label: 'Aashika · Director' },
-  { email: 'suman@tnsintl.com', label: 'Suman · Placement Manager' },
-  { email: 'prakriti@tnsintl.com', label: 'Prakriti · Senior Consultant' },
+  { email: 'aashika@tnsintl.com', label: 'Aashika · Super Admin' },
+  { email: 'suman@tnsintl.com', label: 'Suman · Manager' },
+  { email: 'sabina@tnsintl.com', label: 'Sabina · Resume Manager' },
+  { email: 'rojina@tnsintl.com', label: 'Rojina · Quality Assurance' },
+  { email: 'nabin@tnsintl.com', label: 'Nabin · Data Analyst' },
 ];
 
 export default function Login({ onDone }: { onDone: (u: User) => void }) {
@@ -17,14 +19,13 @@ export default function Login({ onDone }: { onDone: (u: User) => void }) {
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const signIn = async (nextEmail: string, nextPassword: string) => {
     setBusy(true);
     setError(null);
     try {
       const res = await api<{ token: string; user: User }>('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: nextEmail, password: nextPassword }),
       });
       setToken(res.token);
       onDone(res.user);
@@ -32,6 +33,11 @@ export default function Login({ onDone }: { onDone: (u: User) => void }) {
       setError(err.message || 'Could not sign in');
       setBusy(false);
     }
+  };
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    signIn(email, password);
   };
 
   return (
@@ -50,7 +56,7 @@ export default function Login({ onDone }: { onDone: (u: User) => void }) {
         <ul className="login-points">
           <li><Laptop size={16} /> Desktop agent logs approved job-board work as it happens</li>
           <li><ShieldCheck size={16} /> Job-board-only browsing, enforced on the device</li>
-          <li><UserRound size={16} /> Consultants see only the clients assigned to them</li>
+          <li><UserRound size={16} /> Five focused roles, from the desk to QA and job-market analysis</li>
         </ul>
         <div className="login-foot">Prototype build · The Next Step International · Kathmandu → Canada · Australia · UK · UAE</div>
       </div>
@@ -78,7 +84,12 @@ export default function Login({ onDone }: { onDone: (u: User) => void }) {
           <div className="demo-accounts">
             <span className="muted small">Quick switch</span>
             {ACCOUNTS.map((d) => (
-              <button type="button" key={d.email} onClick={() => { setEmail(d.email); setPassword('demo1234'); }}>
+              <button
+                type="button"
+                key={d.email}
+                disabled={busy}
+                onClick={() => { setEmail(d.email); setPassword('demo1234'); signIn(d.email, 'demo1234'); }}
+              >
                 {d.label}
               </button>
             ))}

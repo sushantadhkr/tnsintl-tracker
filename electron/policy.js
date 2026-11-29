@@ -40,12 +40,13 @@ function urlParts(rawUrl) {
 function blockReason(rawUrl, policy) {
   const parts = urlParts(rawUrl);
   if (!parts) return null;
-  const mode = policy?.mode === 'blocklist' ? 'blocklist' : 'allowlist';
   const block = Array.isArray(policy?.block) ? policy.block : [];
   const allow = Array.isArray(policy?.allow) ? policy.allow : [];
 
+  // Default deny: an explicit block always wins, then the host must match the
+  // allowlist. There is no alternative enforcement mode.
   if (block.some((d) => matchesDomain(parts.host, d))) return 'blocked-domain';
-  if (mode === 'allowlist' && !allow.some((d) => matchesDomain(parts.host, d))) return 'not-allowlisted';
+  if (!allow.some((d) => matchesDomain(parts.host, d))) return 'not-allowlisted';
   return null;
 }
 

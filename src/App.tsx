@@ -1,11 +1,12 @@
 import React from 'react';
 import {
-  BarChart3, Briefcase, Clock3, Compass, Globe, Laptop, LayoutDashboard, LogOut,
-  Radio, ScrollText, Search, ShieldCheck, Timer, Users, Zap,
+  BarChart3, Briefcase, Clock3, Compass, FolderOpen, Globe, Laptop, LayoutDashboard,
+  LogOut, Menu, MessageSquare, Radio, ScrollText, Search, ShieldCheck, Timer, Users, X, Zap,
 } from 'lucide-react';
 import { api, getToken, setToken, type User } from './api';
 import { DEMO, promptInstall, resetDemo } from './demo';
 import { syncPolicyFromApi, agentClient } from './agent';
+import { can, landingPage, type Capability } from './roles';
 import { Avatar, Spinner } from './ui';
 import { AppCtx } from './ctx';
 import ApplicationModal, { type ApplicationDraft } from './ApplicationModal';
@@ -16,36 +17,73 @@ import DeskBrowser from './pages/DeskBrowser';
 import Overview from './pages/Overview';
 import Employees from './pages/Employees';
 import Clients from './pages/Clients';
+import ClientDocuments from './pages/ClientDocuments';
+import Chat from './pages/Chat';
+import JobSearch from './pages/JobSearch';
 import Live from './pages/Live';
 import Policies from './pages/Policies';
 import Devices from './pages/Devices';
 import Reports from './pages/Reports';
 import Audit from './pages/Audit';
 
-type PageKey = 'mydesk' | 'browser' | 'overview' | 'employees' | 'clients' | 'live' | 'policies' | 'devices' | 'reports' | 'audit';
+type PageKey =
+  | 'mydesk' | 'browser' | 'overview' | 'employees' | 'clients' | 'documents'
+  | 'chat' | 'jobs' | 'live' | 'policies' | 'devices' | 'reports' | 'audit';
 
-const NAV: { key: PageKey; label: string; icon: React.ElementType; adminOnly?: boolean }[] = [
-  { key: 'mydesk', label: 'My desk', icon: Timer },
-  { key: 'browser', label: 'Desk browser', icon: Globe },
-  { key: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { key: 'employees', label: 'Team', icon: Users },
-  { key: 'clients', label: 'Clients', icon: Briefcase },
-  { key: 'live', label: 'Live desk', icon: Radio },
-  { key: 'reports', label: 'Reports', icon: BarChart3 },
-  { key: 'policies', label: 'Browsing policy', icon: ShieldCheck, adminOnly: true },
-  { key: 'devices', label: 'Devices', icon: Laptop, adminOnly: true },
-  { key: 'audit', label: 'Audit log', icon: ScrollText, adminOnly: true },
+type NavEntry = { key: PageKey; label: string; icon: React.ElementType; cap?: Capability };
+
+const NAV_GROUPS: { label: string; items: NavEntry[] }[] = [
+  {
+    label: 'Workspace',
+    items: [
+      { key: 'mydesk', label: 'My desk', icon: Timer },
+      { key: 'chat', label: 'Desk chat', icon: MessageSquare },
+      { key: 'jobs', label: 'Job search', icon: Search },
+      { key: 'browser', label: 'Desk browser', icon: Globe },
+    ],
+  },
+  {
+    label: 'Desk',
+    items: [
+      { key: 'overview', label: 'Overview', icon: LayoutDashboard, cap: 'viewOverview' },
+      { key: 'employees', label: 'Team', icon: Users, cap: 'manageTeam' },
+      { key: 'live', label: 'Live desk', icon: Radio, cap: 'viewLive' },
+      { key: 'reports', label: 'Reports', icon: BarChart3 },
+    ],
+  },
+  {
+    label: 'Client details',
+    items: [
+      { key: 'clients', label: 'Clients', icon: Briefcase },
+      { key: 'documents', label: 'Documents', icon: FolderOpen },
+    ],
+  },
+  {
+    label: 'Governance',
+    items: [
+      { key: 'policies', label: 'Browsing policy', icon: ShieldCheck, cap: 'editPolicy' },
+      { key: 'devices', label: 'Devices', icon: Laptop, cap: 'manageDevices' },
+      { key: 'audit', label: 'Audit log', icon: ScrollText, cap: 'viewAudit' },
+    ],
+  },
 ];
+
+const PAGE_CAP = Object.fromEntries(
+  NAV_GROUPS.flatMap((group) => group.items)
+    .filter((item) => item.cap)
+    .map((item) => [item.key, item.cap]),
+) as Partial<Record<PageKey, Capability>>;
 
 export default function App() {
   const [user, setUser] = React.useState<User | null>(null);
   const [booting, setBooting] = React.useState(true);
-  const [page, setPage] = React.useState<PageKey>('overview');
+  const [page, setPage] = React.useState<PageKey>('mydesk');
   const [browserUrl, setBrowserUrl] = React.useState('https://www.linkedin.com/jobs/');
   const [tick, setTick] = React.useState(0);
   const [q, setQ] = React.useState('');
   const [live, setLive] = React.useState(false);
   const [installable, setInstallable] = React.useState(false);
+  const [menuOpen, setMenuOpen] = React.useState(false);
   const [applicationOpen, setApplicationOpen] = React.useState(false);
   const [applicationDraft, setApplicationDraft] = React.useState<ApplicationDraft | null>(null);
 
@@ -66,17 +104,27 @@ export default function App() {
   }, []);
 
   React.useEffect(() => {
-    const onLogout = () => { setUser(null); setPage('overview'); };
+    const onLogout = () => { setUser(null); setPage('mydesk'); };
     window.addEventListener('tnsicompass:logout', onLogout);
     return () => window.removeEventListener('tnsicompass:logout', onLogout);
   }, []);
 
-  // Consultants land on their own workspace; admins land on the desk overview.
+  // Owners and managers land on the desk overview; the specialist roles start
+  // on their own desk. Identity is best-effort when the desktop agent is absent.
   React.useEffect(() => {
     if (!user) return;
-    setPage(user.role === 'Employee' || user.role === 'Team Lead' ? 'mydesk' : 'overview');
+    setPage(landingPage(user.role));
+    setMenuOpen(false);
+    setQ('');
     agentClient.identify(user).catch(() => { /* identity is best-effort */ });
   }, [user?.id]);
+
+  // A role change must never leave a specialist on a page they cannot open.
+  React.useEffect(() => {
+    if (!user) return;
+    const capability = PAGE_CAP[page];
+    if (capability && !can(user.role, capability)) setPage(landingPage(user.role));
+  }, [user?.role, page]);
 
   // Keep the on-device browsing policy in step with the console.
   React.useEffect(() => {
@@ -115,12 +163,25 @@ export default function App() {
 
   if (!user) return <Login onDone={(u) => { setUser(u); setTick((t) => t + 1); }} />;
 
-  const isAdmin = user.role !== 'Team Lead' && user.role !== 'Employee';
-  const nav = NAV.filter((n) => !n.adminOnly || isAdmin);
+  const groups = NAV_GROUPS
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => !item.cap || can(user.role, item.cap)),
+    }))
+    .filter((group) => group.items.length > 0);
 
   const signOut = () => {
     setToken(null);
     setUser(null);
+    setMenuOpen(false);
+  };
+
+  const go = (next: PageKey) => {
+    if (!user) return;
+    const capability = PAGE_CAP[next];
+    if (capability && !can(user.role, capability)) return;
+    setPage(next);
+    setMenuOpen(false);
   };
 
   const fileApplication = (draft?: ApplicationDraft) => {
@@ -131,26 +192,33 @@ export default function App() {
   return (
     <AppCtx.Provider value={{ tick, user }}>
       <div className="shell">
-        <aside className="sidebar">
+        {menuOpen && <button className="nav-scrim" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
+        <aside className={`sidebar ${menuOpen ? 'open' : ''}`}>
           <div className="brand">
             <span className="brand-mark"><Compass size={18} /></span>
             <div>
               <strong>TNSI Compass</strong>
               <span className="brand-sub">Placement operations</span>
             </div>
+            <button className="icon-btn mobile-close" onClick={() => setMenuOpen(false)} title="Close navigation"><X size={17} /></button>
           </div>
 
           <nav className="nav">
-            {nav.map((n) => (
-              <button
-                key={n.key}
-                className={`nav-item ${page === n.key ? 'active' : ''}`}
-                onClick={() => setPage(n.key)}
-              >
-                <n.icon size={17} />
-                <span>{n.label}</span>
-                {n.key === 'live' && live && <i className="live-dot" />}
-              </button>
+            {groups.map((group) => (
+              <div className="nav-group" key={group.label}>
+                <span className="nav-label">{group.label}</span>
+                {group.items.map((item) => (
+                  <button
+                    key={item.key}
+                    className={`nav-item ${page === item.key ? 'active' : ''}`}
+                    onClick={() => go(item.key)}
+                  >
+                    <item.icon size={16} />
+                    <span>{item.label}</span>
+                    {item.key === 'live' && live && <i className="live-dot" />}
+                  </button>
+                ))}
+              </div>
             ))}
           </nav>
 
@@ -177,17 +245,22 @@ export default function App() {
 
         <main className="main">
           <header className="topbar">
+            <button className="icon-btn mobile-menu" onClick={() => setMenuOpen(true)} aria-label="Open navigation"><Menu size={18} /></button>
             <div className="mobile-brand">
               <span className="brand-mark"><Compass size={16} /></span> TNSI Compass
             </div>
-            <label className="search">
-              <Search size={15} />
-              <input
-                placeholder="Search consultants, clients, boards…"
-                value={q}
-                onChange={(e) => { setQ(e.target.value); if (e.target.value) setPage('employees'); }}
-              />
-            </label>
+            {can(user.role, 'manageTeam') ? (
+              <label className="search">
+                <Search size={15} />
+                <input
+                  placeholder="Search consultants, clients, boards…"
+                  value={q}
+                  onChange={(e) => { setQ(e.target.value); if (e.target.value) setPage('employees'); }}
+                />
+              </label>
+            ) : (
+              <span className="topbar-role">{user.role}</span>
+            )}
             <div className="topbar-right">
               <HeaderActions onFile={() => fileApplication()} />
               <span className={`sync ${live ? 'on' : ''}`}>
@@ -201,11 +274,20 @@ export default function App() {
           </header>
 
           <div className={`content ${page === 'browser' ? 'content-flush' : ''}`}>
-            {page === 'mydesk' && <MyDesk onOpenBrowser={(url) => { setBrowserUrl(url); setPage('browser'); }} onLogApplication={fileApplication} />}
+            {page === 'mydesk' && (
+              <MyDesk
+                onOpenBrowser={(url) => { setBrowserUrl(url); go('browser'); }}
+                onLogApplication={fileApplication}
+                onOpenPage={(next) => go(next)}
+              />
+            )}
             {page === 'browser' && <DeskBrowser initialUrl={browserUrl} onClose={() => setPage('mydesk')} />}
-            {page === 'overview' && <Overview onOpenEmployee={() => setPage('employees')} goLive={() => setPage('live')} />}
+            {page === 'chat' && <Chat />}
+            {page === 'jobs' && <JobSearch onOpenDesk={() => setPage('mydesk')} />}
+            {page === 'overview' && <Overview onOpenEmployee={() => go('employees')} goLive={() => go('live')} />}
             {page === 'employees' && <Employees query={q} setQuery={setQ} />}
             {page === 'clients' && <Clients />}
+            {page === 'documents' && <ClientDocuments />}
             {page === 'live' && <Live />}
             {page === 'policies' && <Policies />}
             {page === 'devices' && <Devices />}

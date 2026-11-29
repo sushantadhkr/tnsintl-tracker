@@ -9,9 +9,13 @@
  * to the visitor's current day, and kept in this browser. Nothing leaves the page.
  */
 
+import { can, normalizeRole, type Role } from './roles';
+import { resetChat } from './chat';
+import { resetDocumentVault } from './docvault';
+
 export const DEMO = import.meta.env.VITE_DEMO === '1';
 
-const KEY = 'tnsi-tracker.demo.v1';
+const KEY = 'tnsi-tracker.demo.v2';
 const PASSWORD = 'demo1234';
 const BASE = import.meta.env.BASE_URL;
 
@@ -78,6 +82,39 @@ function shiftSnapshot(raw: any) {
   return out;
 }
 
+/* Demo staff keep stable ids, so the five-role model can be applied to the
+ * whole snapshot (accounts, desks, reports and audit actors) in one pass. */
+const ROLE_BY_ID: Record<number, Role> = {
+  1: 'Super Admin',
+  2: 'Manager',
+  3: 'Manager',
+  4: 'Job search Data analyst',
+  5: 'Quality Assurance',
+  6: 'Resume Manager',
+  7: 'Resume Manager',
+  8: 'Quality Assurance',
+};
+
+const LEGACY_ROLES = new Set(['Super Admin', 'Admin', 'Manager', 'Team Lead', 'Employee']);
+
+function normalizeDemoRoles(data: any) {
+  const walk = (value: any) => {
+    if (Array.isArray(value)) { value.forEach(walk); return; }
+    if (!value || typeof value !== 'object') return;
+    if (typeof value.id === 'number' && typeof value.role === 'string' && LEGACY_ROLES.has(value.role)) {
+      value.role = ROLE_BY_ID[value.id] || normalizeRole(value.role);
+    }
+    for (const child of Object.values(value)) walk(child);
+  };
+  walk(data);
+  for (const account of Object.values(data.accounts || {}) as any[]) {
+    account.role = ROLE_BY_ID[account.id] || normalizeRole(account.role);
+  }
+  if (data.bootstrap?.user) {
+    data.bootstrap.user.role = ROLE_BY_ID[data.bootstrap.user.id] || normalizeRole(data.bootstrap.user.role);
+  }
+}
+
 function persist() {
   try { localStorage.setItem(KEY, JSON.stringify({ ...db, savedAt: Date.now() })); } catch { /* quota */ }
 }
@@ -86,6 +123,7 @@ function seed(raw: any) {
   const data = shiftSnapshot(raw);
   data.seedDate = today();
   data.accounts = raw.accounts;
+  normalizeDemoRoles(data);
   db = data;
   persist();
 }
@@ -246,10 +284,14 @@ function applications(url: URL) {
 }
 
 function myClients(user: any) {
-  const mine = assignedClients(user.id);
+  /* Managers, QA and the owner see the whole desk; consultants stay scoped to
+   * the clients they are assigned to. */
+  const deskWide = can(user.role, 'viewAllClients');
+  const mine = deskWide ? db.clients.clients : assignedClients(user.id);
   const all = db.applications.applications;
-  const queued = all
-    .filter((a: any) => a.employeeId === user.id && a.status === 'queued')
+  const visible = deskWide ? all : all.filter((a: any) => a.employeeId === user.id);
+  const queued = visible
+    .filter((a: any) => a.status === 'queued')
     .map((a: any) => {
       const c = db.clients.clients.find((x: any) => x.id === a.clientId) || {};
       const ageHours = +((Date.now() - a.queuedAt) / 3600000).toFixed(1);
@@ -259,14 +301,14 @@ function myClients(user: any) {
         slaHours: c.slaHours, ageHours, overdue: ageHours > (c.slaHours || 24),
       };
     });
-  const recent = all
-    .filter((a: any) => a.employeeId === user.id && a.status !== 'queued')
+  const recent = visible
+    .filter((a: any) => a.status !== 'queued')
     .slice(0, 25)
     .map((a: any) => {
       const c = db.clients.clients.find((x: any) => x.id === a.clientId) || {};
       return { ...a, client: c.name, color: c.color, slaHours: c.slaHours };
     });
-  return { clients: clone(mine), queued, recent, days: 30 };
+  return { clients: clone(mine), queued, recent, days: 30, deskWide };
 }
 
 function addApplication(user: any, body: any) {
@@ -314,6 +356,68 @@ function addApplication(user: any, body: any) {
   }
   persist();
   return ok({ id: app.id, reference: app.reference });
+}
+
+/* Job-search queue: a sourced role becomes a queued lead for a client, and
+ * drops straight into that consultant's My desk pipeline. */
+function addLead(user: any, body: any) {
+  const clientId = Number(body.clientId);
+  const client = db.clients.clients.find((c: any) => c.id === clientId);
+  if (!client) fail(404, 'Pick a client before queueing this role');
+  if (!body.employer?.trim() || !body.role?.trim()) fail(400, 'Employer and role are required');
+
+  const chosen = Number(body.employeeId);
+  const assignee = client.assignees?.find((a: any) => a.id === chosen) || client.assignees?.[0];
+  const person = assignee
+    ? db.employees.employees.find((e: any) => e.id === assignee.id)
+    : db.employees.employees.find((e: any) => e.id === user.id);
+  if (!person) fail(400, 'No consultant is assigned to this client yet');
+
+  const now = Date.now();
+  const lead = {
+    id: 'lead-' + now.toString(36),
+    clientId: client.id,
+    client: client.name,
+    employeeId: person.id,
+    employee: person.name,
+    color: person.color,
+    employer: String(body.employer).trim(),
+    role: String(body.role).trim(),
+    board: body.board || 'Job feed',
+    reference: 'TNSI-JS-' + String(Math.floor(1000 + Math.random() * 9000)),
+    matchScore: Number(body.matchScore) || null,
+    status: 'queued',
+    day: db.date,
+    market: client.targetMarket,
+    source: body.source || null,
+    url: body.url || null,
+    queuedAt: now,
+    appliedAt: null,
+    interviewAt: null,
+    turnaroundHours: null,
+    onTime: null,
+  };
+
+  db.applications.applications.unshift(lead);
+  const clientDetail = db.clientDetails[client.id];
+  if (clientDetail) clientDetail.applications.unshift(lead);
+  const personDetail = db.employeeDetails[person.id];
+  if (personDetail) personDetail.applications.unshift(lead);
+  client.queued = (client.queued || 0) + 1;
+
+  const o = db.overviews[db.date] || db.overview;
+  if (o) {
+    o.kpis.queuedLeads = (o.kpis.queuedLeads || 0) + 1;
+    for (const list of [o.employees, db.employees.employees]) {
+      const row = list.find((e: any) => e.id === person.id);
+      if (row) row.queuedLeads = (row.queuedLeads || 0) + 1;
+    }
+    db.overview = o;
+  }
+
+  audit('lead.queued', `${client.name} · ${lead.employer}`, `${lead.role} · ${lead.board}`, user.name);
+  persist();
+  return ok({ id: lead.id, employee: person.name, client: client.name });
 }
 
 function addClient(user: any, body: any) {
@@ -373,7 +477,7 @@ async function route(input: string, init: RequestInit = {}) {
   if (path.endsWith('/api/employees') && method === 'POST') {
     const id = Math.max(0, ...db.employees.employees.map((e: any) => e.id), ...Object.values(db.accounts).map((a: any) => a.id)) + 1;
     const employee = {
-      id, name: body.name, email: body.email, title: body.title || null, role: body.role || 'Employee',
+      id, name: body.name, email: body.email, title: body.title || null, role: normalizeRole(body.role),
       color: '#297cbb', team: db.employees.teams.find((t: any) => t.id === Number(body.teamId))?.name || 'Placement Desk',
       status: 'absent', late: false, clockIn: null, clockOut: null, clockInLabel: null, clockOutLabel: null,
       workedSeconds: 0, activeSeconds: 0, idleSeconds: 0, distractionSeconds: 0, appCount: 0,
@@ -384,7 +488,7 @@ async function route(input: string, init: RequestInit = {}) {
     db.employeeDetails[id] = { employee, history: [], events: [], week: [], applications: [], devices: [] };
     db.accounts[String(body.email).toLowerCase()] = {
       id, name: body.name, email: body.email, title: body.title || null,
-      role: body.role || 'Employee', teamId: Number(body.teamId) || null, color: '#297cbb',
+      role: normalizeRole(body.role), teamId: Number(body.teamId) || null, color: '#297cbb',
     };
     audit('employee.created', body.name, body.email, user.name);
     persist();
@@ -399,9 +503,12 @@ async function route(input: string, init: RequestInit = {}) {
       return json(clone(detail));
     }
     if (method === 'PATCH') {
+      if (body.role) body.role = normalizeRole(body.role);
       Object.assign(detail.employee, body);
       const row = db.employees.employees.find((e: any) => e.id === id);
       if (row) Object.assign(row, body);
+      const account = Object.values(db.accounts).find((a: any) => a.id === id) as any;
+      if (account) Object.assign(account, body);
       persist();
       return json(ok());
     }
@@ -425,6 +532,7 @@ async function route(input: string, init: RequestInit = {}) {
   }
   if (path.endsWith('/api/applications') && method === 'GET') return json(applications(url));
   if (path.endsWith('/api/applications') && method === 'POST') return json(addApplication(user, body));
+  if (path.endsWith('/api/leads') && method === 'POST') return json(addLead(user, body));
   if (path.endsWith('/api/efficiency')) return json(db.efficiency);
   if (path.endsWith('/api/reports/daily')) {
     const date = url.searchParams.get('date') || db.date;
@@ -445,14 +553,6 @@ async function route(input: string, init: RequestInit = {}) {
     audit('policy.added', body.domain, body.kind === 'allow' ? 'Allowed domain' : 'Blocked domain', user.name);
     persist();
     return json(ok({ id }));
-  }
-  if (path.endsWith('/api/policies/mode') && method === 'POST') {
-    db.policies.mode = body.mode;
-    const org = db.bootstrap.org;
-    org.mode = body.mode;
-    audit('policy.mode', body.mode, 'Enforcement mode changed', user.name);
-    persist();
-    return json(ok());
   }
   if (path.endsWith('/api/org/schedule') && method === 'PATCH') {
     db.bootstrap.org.schedule = { start: body.start, end: body.end, graceMinutes: Number(body.graceMinutes) || 0 };
@@ -521,7 +621,12 @@ export async function promptInstall() {
   return choice?.outcome === 'accepted';
 }
 
-export function resetDemo() {
+export async function resetDemo() {
+  resetChat();
+  try { localStorage.removeItem('tnsi.jobs.saved.v1'); } catch { /* storage unavailable */ }
+  try { await resetDocumentVault(); } catch { /* vault may be unavailable */ }
   localStorage.removeItem(KEY);
+  localStorage.removeItem('tnsi.agent.v1');
+  localStorage.removeItem('tnsicompass.token');
   location.reload();
 }

@@ -2,6 +2,7 @@ import React from 'react';
 import { Filter, Plus, Search, UserPlus } from 'lucide-react';
 import { api, post, type EmployeeRow } from '../api';
 import { useApp } from '../ctx';
+import { assignableRoles, can, normalizeRole, ROLE_META } from '../roles';
 import { useAgent } from '../agent';
 import { Avatar, Card, Empty, Modal, Segmented, Spinner, StatusPill, fmtHM, fmtClock, useNow } from '../ui';
 import EmployeeDrawer from './EmployeeDrawer';
@@ -25,7 +26,7 @@ export default function Employees({ query, setQuery }: { query: string; setQuery
 
   React.useEffect(load, [load, tick]);
 
-  const canManage = user.role === 'Super Admin' || user.role === 'Admin';
+  const canManage = can(user.role, 'manageTeam');
   const { data: agentData } = useAgent();
   const now = useNow(30_000);
 
@@ -67,7 +68,7 @@ export default function Employees({ query, setQuery }: { query: string; setQuery
     if (filter === 'late' && !e.late) return false;
     if (filter === 'absent' && e.status !== 'absent') return false;
     if (query) {
-      const hay = `${e.name} ${e.email} ${e.title} ${e.team} ${e.apps.map((a) => a.app).join(' ')} ${e.sites.map((s) => s.domain).join(' ')}`.toLowerCase();
+      const hay = `${e.name} ${e.email} ${e.title} ${e.role} ${e.team} ${e.apps.map((a) => a.app).join(' ')} ${e.sites.map((s) => s.domain).join(' ')}`.toLowerCase();
       if (!hay.includes(query.toLowerCase())) return false;
     }
     return true;
@@ -130,7 +131,13 @@ export default function Employees({ query, setQuery }: { query: string; setQuery
                   <td>
                     <div className="cell-person">
                       <Avatar name={e.name} color={e.color} size={30} />
-                      <div><strong>{e.name}</strong><small className="muted">{e.title}</small></div>
+                      <div>
+                        <strong>{e.name}</strong>
+                        <small className="muted">{e.title}</small>
+                        <span className={`role-badge employee-role ${ROLE_META[normalizeRole(e.role)].tone}`}>
+                          {normalizeRole(e.role)}
+                        </span>
+                      </div>
                     </div>
                   </td>
                   <td className="muted">{e.team}</td>
@@ -157,12 +164,12 @@ export default function Employees({ query, setQuery }: { query: string; setQuery
 }
 
 function AddEmployee({ open, teams, onClose, onDone }: { open: boolean; teams: any[]; onClose: () => void; onDone: () => void }) {
-  const [form, setForm] = React.useState({ name: '', email: '', title: '', role: 'Employee', teamId: teams[0]?.id ?? 1 });
+  const [form, setForm] = React.useState({ name: '', email: '', title: '', role: 'Resume Manager', teamId: teams[0]?.id ?? 1 });
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
-    if (open) { setForm({ name: '', email: '', title: '', role: 'Employee', teamId: teams[0]?.id ?? 1 }); setError(null); }
+    if (open) { setForm({ name: '', email: '', title: '', role: 'Resume Manager', teamId: teams[0]?.id ?? 1 }); setError(null); }
   }, [open, teams]);
 
   const submit = async (e: React.FormEvent) => {
@@ -201,7 +208,7 @@ function AddEmployee({ open, teams, onClose, onDone }: { open: boolean; teams: a
           </label>
           <label className="field"><span>Role</span>
             <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-              <option>Employee</option><option>Team Lead</option><option>Admin</option>
+              {assignableRoles().map((role) => <option key={role}>{role}</option>)}
             </select>
           </label>
         </div>

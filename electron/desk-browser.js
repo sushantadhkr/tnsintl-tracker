@@ -3,8 +3,8 @@
  *
  * A set of WebContentsViews pinned over a placeholder rectangle in the
  * renderer — one view per browser tab. All requests run through a dedicated
- * session whose request filter enforces the browsing policy (allowlist /
- * blocklist) before anything leaves the machine.
+ * session whose request filter enforces the default-deny browsing policy
+ * (allowlist plus block list) before anything leaves the machine.
  */
 
 const { WebContentsView, session } = require('electron');

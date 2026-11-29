@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  Ban, Briefcase, Clock3, Coffee, FileText, Globe2, LogIn, LogOut, MonitorSmartphone, Play, Plus, ShieldCheck, Timer,
+  Ban, Briefcase, Clock3, Coffee, FileText, FolderOpen, Globe2, LogIn, LogOut, MonitorSmartphone, Play, Plus, Search, ShieldCheck, Timer,
 } from 'lucide-react';
 import { api, type ClientCv } from '../api';
 import { useApp } from '../ctx';
@@ -36,16 +36,18 @@ function friendlyError(error: any) {
 }
 
 export default function MyDesk({
-  onOpenBrowser, onLogApplication,
+  onOpenBrowser, onLogApplication, onOpenPage,
 }: {
   onOpenBrowser: (url: string) => void;
   onLogApplication: (draft?: { queuedId?: string; clientId?: number; employer?: string; role?: string; board?: string }) => void;
+  onOpenPage: (page: 'jobs' | 'documents' | 'chat') => void;
 }) {
   const { user, tick } = useApp();
   const { data, refresh } = useAgent();
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [clients, setClients] = React.useState<DeskClient[]>([]);
+  const [deskWide, setDeskWide] = React.useState(false);
   const [cvClient, setCvClient] = React.useState<DeskClient | null>(null);
   const now = useNow(1000);
 
@@ -57,8 +59,8 @@ export default function MyDesk({
   // pipeline uses, so a consultant can check the document before applying.
   React.useEffect(() => {
     let alive = true;
-    api<{ clients: DeskClient[] }>('/api/my/clients')
-      .then((mine) => { if (alive) setClients(mine.clients || []); })
+    api<{ clients: DeskClient[]; deskWide?: boolean }>('/api/my/clients')
+      .then((mine) => { if (alive) { setClients(mine.clients || []); setDeskWide(Boolean(mine.deskWide)); } })
       .catch(() => { if (alive) setClients([]); });
     return () => { alive = false; };
   }, [tick, user.id]);
@@ -73,9 +75,15 @@ export default function MyDesk({
   const boards = Array.from(
     new Set(events.filter((e) => e.type === 'browser_navigation' && e.domain).map((e) => e.domain as string))
   );
-  const workedMs = (data?.shifts || [])
+  const breakMs = (data?.breakSecondsToday ?? 0) * 1000;
+  const grossMs = (data?.shifts || [])
     .filter((s) => s.clockIn >= new Date(now).setHours(0, 0, 0, 0))
     .reduce((sum, s) => sum + Math.max(0, (s.clockOut ?? now) - s.clockIn), 0);
+  // Net worked time: gross shift time minus every break recorded today.
+  const workedMs = Math.max(0, grossMs - breakMs);
+  const shiftBreakMs = (shift?.breaks || []).reduce(
+    (sum, brk) => sum + Math.max(0, (brk.end ?? now) - brk.start), 0,
+  );
 
   const clock = async (direction: 'in' | 'out') => {
     setBusy(true);
@@ -105,7 +113,6 @@ export default function MyDesk({
     }
   };
 
-  const breakMs = (data?.breakSecondsToday ?? 0) * 1000;
   const shifts = data?.shifts || [];
 
   const homeUrl = 'https://www.linkedin.com/jobs/';
@@ -121,6 +128,12 @@ export default function MyDesk({
           <span className={`pill ${onBreak ? 'pill-warn' : open ? 'pill-ok' : shift ? 'pill-info' : 'pill-muted'}`}>
             <i className="dot" /> {onBreak ? 'on a break' : open ? 'on the clock' : shift ? 'signed off' : 'not checked in'}
           </span>
+          <button className="btn ghost sm" onClick={() => onOpenPage('jobs')}>
+            <Search size={13} /> Job search
+          </button>
+          <button className="btn ghost sm" onClick={() => onOpenPage('documents')}>
+            <FolderOpen size={13} /> Documents
+          </button>
           <button className="btn ghost sm" onClick={() => onLogApplication()}>
             <Plus size={13} /> File application
           </button>
@@ -191,7 +204,11 @@ export default function MyDesk({
                   <span className="pill pill-muted">device {data.device.id}</span>
                 </div>
                 <div className="clock-time num">
-                  {open && shift ? hhmmss(now - shift.clockIn) : shift?.clockOut ? fmtHM((shift.clockOut - shift.clockIn) / 1000) : '00:00:00'}
+                  {open && shift
+                    ? hhmmss(now - shift.clockIn - shiftBreakMs)
+                    : shift?.clockOut
+                      ? fmtHM(Math.max(0, shift.clockOut - shift.clockIn - (shift.breaks || []).reduce((sum, brk) => sum + Math.max(0, (brk.end ?? shift.clockOut!) - brk.start), 0)) / 1000)
+                      : '00:00:00'}
                 </div>
                 <div className="clock-meta">
                   {onBreak && data?.breakStartedAt
@@ -252,7 +269,7 @@ export default function MyDesk({
                 {policy ? (
                   <>
                     <div className="row gap8" style={{ marginBottom: 8 }}>
-                      <span className={`pill ${policy.mode === 'allowlist' ? 'pill-ok' : 'pill-warn'}`}>{policy.mode}</span>
+                      <span className="pill pill-ok"><i className="dot" /> default deny</span>
                       <span className="muted small">{policy.allow.length} allowed · {policy.block.length} blocked</span>
                     </div>
                     <p className="small muted">
@@ -307,7 +324,7 @@ export default function MyDesk({
           <div className="grid-2">
             <Card
               title="Client CVs"
-              subtitle="Your assigned job seekers"
+              subtitle={deskWide ? 'All job seekers on the desk' : 'Your assigned job seekers'}
               action={<span className="pill pill-muted tiny">{clients.filter((c) => c.cv).length} on file</span>}
             >
               {clients.length === 0 ? (
@@ -464,7 +481,7 @@ type QueueClient = {
   slaHours: number;
 };
 
-type Pipeline = { clients: QueueClient[]; queued: QueueLead[] };
+type Pipeline = { clients: QueueClient[]; queued: QueueLead[]; deskWide?: boolean };
 
 function PipelineCard({
   onLogApplication,
@@ -483,7 +500,7 @@ function PipelineCard({
   }, [tick]);
 
   if (!data) {
-    return <Card title="Your pipeline" subtitle="Assigned clients and leads waiting to be filed"><div className="page-loading"><Spinner /></div></Card>;
+    return <Card title="Pipeline" subtitle="Clients and leads waiting to be filed"><div className="page-loading"><Spinner /></div></Card>;
   }
 
   const quota = data.clients.reduce((sum, client) => sum + (client.weeklyQuota || 0), 0);
@@ -493,8 +510,8 @@ function PipelineCard({
   return (
     <Card
       className="pipeline-card"
-      title="Your pipeline"
-      subtitle="Assigned clients and leads waiting to be filed"
+      title={data.deskWide ? 'Desk pipeline' : 'Your pipeline'}
+      subtitle={data.deskWide ? 'Every client and lead across the placement desk' : 'Your assigned clients and leads waiting to be filed'}
       action={
         overdue.length > 0
           ? <span className="pill pill-warn tiny">{overdue.length} past SLA</span>

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { api, post, type Application, type ClientRow, type EfficiencyRow } from '../api';
 import { useApp } from '../ctx';
+import { can } from '../roles';
 import CvModal from '../CvModal';
 import { Avatar, Bar, Card, Empty, Modal, Segmented, Spinner, fmtDate, relTime } from '../ui';
 
@@ -44,7 +45,7 @@ export default function Clients() {
 
   React.useEffect(load, [load, tick]);
   React.useEffect(() => {
-    api<{ employees: any[] }>('/api/employees').then((r) => setPeople(r.employees.filter((e: any) => e.role !== 'Admin' && e.role !== 'Super Admin')));
+    api<{ employees: any[] }>('/api/employees').then((r) => setPeople(r.employees.filter((e: any) => e.role !== 'Super Admin')));
   }, []);
 
   const clients = rows || [];
@@ -58,7 +59,7 @@ export default function Clients() {
     ? (turnaround.reduce((s, c) => s + (c.avgTurnaroundHours || 0), 0) / turnaround.length).toFixed(1)
     : '—';
 
-  const canManage = user.role === 'Super Admin' || user.role === 'Admin';
+  const canManage = can(user.role, 'manageClients');
 
   const exportCsv = () => {
     const head = ['Client', 'Target role', 'Market', 'Package', 'Owner', 'Applications', 'Applied', 'Queued', 'Interviews', 'Weekly quota', 'On-time %', 'Avg turnaround (h)', 'SLA (h)', 'Status'];
