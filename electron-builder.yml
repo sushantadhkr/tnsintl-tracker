@@ -3,7 +3,7 @@ productName: TNSI Compass
 copyright: Copyright © 2026 The Next Step International
 
 directories:
-  output: release
+  output: release/${version}
   buildResources: build
 
 # The renderer is fully bundled by Vite, so no node_modules ship with the app.
