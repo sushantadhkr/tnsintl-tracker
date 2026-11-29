@@ -200,16 +200,18 @@ The builds are **unsigned**: macOS shows a Gatekeeper warning (right-click → *
 and Windows may show a SmartScreen prompt. Proper signing would need Apple/Windows certificates
 stored as repository secrets; the builds themselves need no secrets.
 
-### Release branches
+### Local release builds
 
-For a shareable review version that does not create a tag, publish a `release/*` branch:
+When Actions minutes are unavailable, build on a Mac and keep each version under
+`release/<version>/`:
 
 ```bash
-git switch -c release/v1.3.0
-git push -u origin release/v1.3.0
+CSC_IDENTITY_AUTO_DISCOVERY=false npm run build:desktop
+CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac --arm64 --x64 --publish never
 ```
 
-Share the branch URL or use **Code → Download ZIP** on GitHub. Tagged desktop releases stay optional.
+Ship the version bump on `main`; no tag or release branch is required. `release/` is git-ignored,
+so installers stay local and can be shared directly.
 
 ## Deploy
 

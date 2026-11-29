@@ -88,11 +88,11 @@ jobs:
           retention-days: 14
           path: |
             release/**
-            !release/*-unpacked/**
-            !release/mac*/**
-            !release/*.yml
-            !release/*.yaml
-            !release/*.blockmap
+            !release/**/*-unpacked/**
+            !release/**/mac*/**
+            !release/**/*.yml
+            !release/**/*.yaml
+            !release/**/*.blockmap
 
   release:
     name: Publish release
